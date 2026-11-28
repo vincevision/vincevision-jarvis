@@ -681,11 +681,37 @@ xfce4-terminal, Windows Terminal, macOS Terminal…) and runs the command there,
 leaving the window open so you can watch. `run` executes captured and reads the
 output back to you.
 
+**Websites are not packages.** YouTube, Gmail, Facebook, Netflix and friends
+have no distro package, so `install youtube` no longer proposes a doomed
+`apt-get install youtube`. It offers a **desktop launcher** instead — a normal
+entry in your applications menu that opens the site in its own window, with no
+root needed:
+
+```
+"Install YouTube as an app"   → launcher in your app menu
+software webapp name=gmail    → same, explicitly
+```
+
+Before proposing any install, JARVIS checks the package actually exists in your
+repositories. If it doesn't, you get the real reason plus the official download
+page or a search suggestion — never a command that was always going to fail.
+
+**sudo passwords are never typed into a hidden prompt.** A captured `sudo` that
+wants a password blocks on a prompt nobody can see until the timeout kills it.
+JARVIS probes with `sudo -n true` first and, if a password is needed, opens a
+**real terminal** running the command so you can type it yourself.
+
+**Long jobs get long timeouts.** `apt-get upgrade`, `pip install`, `npm install`,
+`docker build`, `make`, `git clone` and Playwright browser installs get **15
+minutes**, not 30 seconds. Prefer `software_manager` over `computer_control` for
+package work — it allows 10 minutes and streams the result back.
+
 **Safety:** every change is previewed with the exact command and needs
-`confirm=true`. A hard blocklist refuses catastrophic commands even *with*
-confirmation — `rm -rf /`, `mkfs`, `dd` to a raw device, fork bombs,
-`chmod -R 777 /`, shutdown, `userdel`, firewall flush, and piping a remote
-script into a shell. Downloads are saved, never executed.
+`confirm=true` (any explicit `… CONFIRMED` token is accepted, so the planner
+reusing another agent's phrase no longer loops). A hard blocklist refuses
+catastrophic commands even *with* confirmation — `rm -rf /`, `mkfs`, `dd` to a
+raw device, fork bombs, `chmod -R 777 /`, shutdown, `userdel`, firewall flush,
+and piping a remote script into a shell. Downloads are saved, never executed.
 
 ---
 
@@ -764,7 +790,7 @@ python -m pytest -q $(grep -o 'python -m pytest -q .*' .github/workflows/ci.yml 
   | sed 's/python -m pytest -q //')
 ```
 
-**2211 tests**, all offline — no network, no API keys, no browser, no SDKs.
+**2306 tests**, all offline — no network, no API keys, no browser, no SDKs.
 CI runs them on Python **3.11, 3.12, 3.13 and 3.14** for every push/PR.
 
 > Run the CI list rather than a bare `pytest tests/`: one legacy file
@@ -786,7 +812,7 @@ core/                    # AI router (Gemini/Claude/Groq), memory, credentials,
 actions/                 # 86 tool agents (one file per capability)
 config/                  # gitignored configs + committed *.example.json templates
 docs/                    # per-feature guides
-tests/                   # offline pytest suites (2211 tests)
+tests/                   # offline pytest suites (2306 tests)
 logs/                    # gitignored: crashes.log, alerts.log
 reports/                 # gitignored: generated flight/hotel/trip reports
 doctor.py                # setup checker / fixer

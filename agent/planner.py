@@ -274,8 +274,15 @@ software_manager
   action: "status" | "updates" | "search" | "installed" | "install" | "update" |
           "download" | "terminal" | "run" | "help" (required)
   name: package/app; command: shell command; url: installer URL; filter; timeout
-  confirm: true (required for install/update/download/terminal/run)
+  confirm: true (required for install/update/download/terminal/run).
+    Any explicit "… CONFIRMED" token is also accepted.
   "terminal" opens the REAL system terminal and types the command visibly.
+  "webapp" adds a desktop launcher for a WEBSITE.
+  IMPORTANT: YouTube, Gmail, Facebook, Netflix etc. are websites, NOT distro
+    packages — use action="webapp" (or install with the site URL), never
+    `apt-get install youtube`. For system updates prefer this tool over
+    computer_control: it allows 10 minutes, not 30 seconds.
+  Commands needing a sudo password are handed to a real terminal automatically.
   Catastrophic commands are hard-blocked even with confirm.
 
 vision_agent
