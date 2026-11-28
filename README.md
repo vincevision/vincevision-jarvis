@@ -2,7 +2,7 @@
 
 **A voice-controlled AI assistant for authorized security research, penetration
 testing, and everyday productivity.** Speak to it, and it plans multi-step
-tasks, calls 60+ tool agents, remembers context, and reports back — out loud.
+tasks, calls 86 tool agents, remembers context, and reports back — out loud.
 
 > ⚠️ **Authorized use only.** The security tooling in this repo is for systems
 > you own or have **written permission** to test. You are responsible for how
@@ -24,6 +24,13 @@ tasks, calls 60+ tool agents, remembers context, and reports back — out loud.
 - 🔔 **Live alerts** — price drops pushed to Gmail, Notion and Telegram
 - 🛠️ **Agent builder** — describe an agent in plain English, get a tested, crash-proof module
 - 📊 **Dashboard v2** — read-only web UI with watch-history charts and crash health
+- 🛒 **Shopping everywhere** — Amazon, eBay, AliExpress, Etsy **plus the local stores of your country** (15 countries built in)
+- 🤖 **Multi-model routing** — Gemini, **Claude** and Groq, chosen per task with automatic fallback
+- 📬 **Social inbox watch** — opt-in monitoring of Instagram/X/LinkedIn/WhatsApp and more; alerts on new messages
+- 💿 **Software manager** — installs, update checks, and driving the **real system terminal** on screen
+- 👁️ **Vision** — read pictures, screenshots and your live screen
+- 📇 **Bookings & sign-ups** — your details on file, forms filled for you, passwords generated and stored encrypted
+- 🩺 **PC health** — opt-in background check-up that tells you what needs updating
 - 🔌 **Extensible** — drop a new `actions/<name>_agent.py` in and wire it up; evolution engine for dynamic tools
 
 ---
@@ -57,25 +64,36 @@ python doctor.py --fix
 python main.py
 ```
 
-### 🔑 First-run setup popup
+### 🔑 First-run setup — inside the JARVIS window
 
-On first launch JARVIS opens a **setup popup** that prompts for your API keys —
-no terminal editing required:
+On first launch the setup panel appears **inside the main JARVIS window**, not
+as a separate popup. You are asked once, during setup:
 
-- **Gemini API key** (required) — free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
-- **Groq API key** (optional fallback) — free at [console.groq.com/keys](https://console.groq.com/keys)
+| Key | Required? | Where to get it |
+|---|---|---|
+| **Gemini** | ✅ yes | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| **Groq** | optional, free | [console.groq.com/keys](https://console.groq.com/keys) |
+| **Claude** | optional | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) |
 
-The popup has "Get free key" buttons that open the right page, a show/hide
-toggle for each key, and a **Skip for now** option. Keys are saved to the
-encrypted local vault **and** `config/api_keys.json`, then setup is marked
-complete so the popup won't reappear.
+Plus your operating system (auto-detected, one click to change). Each field has
+a link to the right page, keys are masked as you type, and invalid keys are
+rejected inline before anything is saved.
 
-Prefer to configure manually, or running headless? Either edit
-`config/api_keys.json` directly, or let JARVIS fall back to terminal prompts
-when no display is available. You can reopen the popup anytime with:
+Keys go to the **encrypted local vault** and are mirrored to
+`config/api_keys.json` for the legacy readers. Setup is then marked complete.
+
+**Why it changed:** the old flow built a tkinter dialog from a worker thread
+while PyQt6 owned the GUI. Two toolkits in one process, with a window created
+off the GUI thread, meant the dialog often never surfaced — it "hid in the
+background". Setup now runs entirely on the GUI thread: the worker flags a
+request through `core/setup_flow.py`, the window shows the panel and raises
+itself, and the worker waits for your answer. The terminal wizard remains only
+as a **headless fallback** when no display is available.
+
+Reopen it any time by saying *"Jarvis, open setup"*, or:
 
 ```bash
-python -m core.api_key_setup
+python -c "from core.setup_flow import setup_control; print(setup_control({'action':'status'}))"
 ```
 
 Everything is stored locally and gitignored. Optional credentials (Telegram,
@@ -131,7 +149,7 @@ committed; `doctor.py --fix` copies them into place.
 
 | File | Purpose | Required? |
 |---|---|---|
-| `config/api_keys.json` | Gemini (+ optional Groq) API keys | ✅ yes |
+| `config/api_keys.json` | Gemini (+ optional Groq, Claude) keys and OS | ✅ yes |
 | `config/google_client_secret.json` | Google OAuth client (Gmail/Calendar/Docs/Drive) | optional |
 | `config/notion_config.json` | Notion integration token + page/database ids | optional |
 | `config/email_config.json` | IMAP/SMTP email fallback | optional |
@@ -139,6 +157,9 @@ committed; `doctor.py --fix` copies them into place.
 | `config/scope.json` | Pentest scope / Rules of Engagement | for pentest kit |
 | `config/flights.json` | Home airport, currency, airline preferences | optional |
 | `config/hotels.json` | Default city, currency, guests, min rating | optional |
+| `config/shopping.json` | Shopping country, currency, preferred stores | optional (auto-detected) |
+| `config/social_inbox.json` | Which inboxes to watch, poll interval | optional (off by default) |
+| `config/pc_health.json` | Alert thresholds for disk/RAM/battery/heat | optional |
 | `config/alerts.json` | Alert channels + email recipient | optional |
 | `config/visible.json` | Show-me mode, step pacing, speak-steps | optional (on by default) |
 | `config/.credentials/` | Encrypted credential vault + OAuth tokens | auto-created |
@@ -178,6 +199,25 @@ Cloud setup walkthroughs: [docs/cloud_integrations.md](docs/cloud_integrations.m
 | "Build an agent called crypto_watch with search, track, alert" | agent_builder |
 | "Show me what you're doing" / "Work quietly" | visible_control |
 | "Are you healthy?" / "Any crashes?" | health_control |
+
+---
+
+###  New in this release
+
+```
+"Open setup"                          → the key panel, inside the window
+"Find a laptop under 90,000 in Kenya" → Amazon + eBay + Jumia + Kilimall…
+"Compare prices in Kenya and Dubai"   → grouped by currency, never converted
+"Watch my Instagram messages"         → opt-in, alerts on new DMs only
+"What needs updating on this PC?"     → system + Python packages
+"Open a terminal and run neofetch"    → your real terminal, typed on screen
+"Install htop"                        → previews the command, asks to confirm
+"What's in this picture?"             → Gemini/Claude vision
+"What's on my screen?"                → screenshot + read
+"Remember my details for bookings"    → encrypted profile
+"Sign me up on this site"             → strong password, stored encrypted
+"Check my PC"                         → disk, RAM, heat, battery, updates
+```
 
 ---
 
@@ -543,6 +583,176 @@ The proactive monitoring daemon (network/port/file/login/process watchers)
 
 ---
 
+## 🛒 Shopping Manager — every platform, home or abroad
+
+One command searches the global marketplaces **and the shops people actually
+use where you are**. The country is auto-detected from `JARVIS_COUNTRY` or your
+timezone; name another one to shop abroad.
+
+```
+"Jarvis, find me a laptop under 90,000 shillings"
+"Compare iPhone 15 prices in Kenya and the UAE"
+"Watch this TV and tell me when it drops below 40,000"
+```
+
+| Country | Local stores searched |
+|---|---|
+| 🇰 Kenya | Jumia, Kilimall, Avechi, Carrefour |
+| 🇳🇬 Nigeria | Jumia, Konga, Slot |
+| 🇿 South Africa | Takealot, Makro, Incredible |
+| 🇺 United States | Walmart, Best Buy, Target, Newegg |
+| 🇬🇧 United Kingdom | Argos, Currys, John Lewis |
+| 🇮🇳 India | Flipkart, Croma, Myntra |
+| 🇦🇪 UAE | Noon, Carrefour UAE, Sharaf DG |
+
+…plus Ghana, Tanzania, Uganda, Egypt, Germany, France, Canada and Australia —
+and **Amazon + eBay on the right country domain** for all of them, plus
+AliExpress and Etsy.
+
+Results are ranked by price, rating and review volume. Price watches alert you
+through the usual channels.
+
+**Honest limits:** deep links follow each site's published URL pattern and are
+unit-tested offline, but were not verified against the live sites from the build
+sandbox. Text parsing is best-effort. **No exchange rate is ever invented** —
+prices in different currencies are grouped and labelled, never added together.
+Shipping, import duty and VAT are not included. **JARVIS never pays**: `cart`
+stops at the basket and hands over to you.
+
+---
+
+## 🤖 Multi-model routing — Gemini, Claude, Groq
+
+`core/ai_router.py` now carries three providers and picks between them by the
+shape of the job:
+
+| Task | Routed to | Why |
+|---|---|---|
+| code, refactors, debugging | **Claude** | long, careful multi-file reasoning |
+| analysis, long-form writing | **Claude** | nuance and structure |
+| images and screenshots | **Gemini** | fast multimodal |
+| short, latency-sensitive replies | **Groq** | speed |
+| general chat and lookups | **Gemini** | grounding |
+
+If the ideal provider has no key, routing falls back to one that does — a
+missing Claude key never blocks a reply. Each provider tries its models in
+order, handles rate limits and 404s, and reports which model actually answered.
+Claude is called over plain HTTPS, so no extra SDK is needed.
+
+---
+
+## 📬 Social inbox watch — opt-in
+
+```
+"Jarvis, watch my Instagram and X messages"
+"Any new messages?"
+"Stop watching my inbox"
+```
+
+Polls the inboxes of accounts **you already logged into**, remembers what it has
+seen, and alerts you only about genuinely new messages. The first pass learns
+what is already there and announces nothing, so turning it on never floods you.
+State survives restarts, so old messages are never re-announced.
+
+Supported: Instagram, X/Twitter, Facebook, LinkedIn, WhatsApp Web, Telegram Web,
+TikTok.
+
+**Boundaries:** off until you start it · read-only (never sends, replies, likes
+or follows) · your own accounts only · no CAPTCHA or 2FA bypass · a site change
+or closed browser degrades that one platform, never the session.
+
+---
+
+## 💿 Software Manager — installs, updates, real terminal
+
+```
+"What needs updating on this machine?"
+"Install htop"                     → shows the exact command, asks to confirm
+"Open a terminal and run neofetch" → opens your REAL terminal and types it
+"Download the Chrome installer"
+```
+
+Detects your distro and package manager (apt, dnf, pacman, zypper, apk, brew,
+winget, choco, snap, flatpak) and builds the right command. `updates` checks
+system packages **and** outdated Python packages, read-only.
+
+`terminal` opens the actual system terminal (gnome-terminal, konsole,
+xfce4-terminal, Windows Terminal, macOS Terminal…) and runs the command there,
+leaving the window open so you can watch. `run` executes captured and reads the
+output back to you.
+
+**Safety:** every change is previewed with the exact command and needs
+`confirm=true`. A hard blocklist refuses catastrophic commands even *with*
+confirmation — `rm -rf /`, `mkfs`, `dd` to a raw device, fork bombs,
+`chmod -R 777 /`, shutdown, `userdel`, firewall flush, and piping a remote
+script into a shell. Downloads are saved, never executed.
+
+---
+
+## 👁️ Vision — pictures, screenshots, your screen
+
+```
+"What's in this picture?"           (with a path or URL)
+"What's on my screen right now?"
+"Read the text in this screenshot"
+"Compare these two images"
+```
+
+Uses Gemini vision, then Claude vision as fallback. Screenshots are captured
+with whatever is available (pyautogui, PIL, gnome-screenshot, scrot,
+screencapture). Images are only sent to your configured provider, only when you
+ask — nothing is uploaded in the background.
+
+---
+
+## 📇 Bookings, sign-ups & your details on file
+
+```
+"Remember my details: name …, email …, phone …"
+"Book me a table"                     → opens the site, fills your details
+"Sign me up on this site"             → generates a password, stores it encrypted
+"Show my password for that site"
+```
+
+Your profile lives in the **encrypted vault** — never in a plaintext file.
+Booking forms are filled on screen, field by field, and JARVIS **stops before
+submitting**. Sign-ups generate a strong 20-character password locally, store
+it encrypted, and show it masked until you explicitly ask to reveal it.
+
+**Boundaries:** payment details are never entered · CAPTCHA and 2FA are handed
+straight back to you · submitting needs `confirm=true` · only your own details
+and your own accounts.
+
+---
+
+## 🩺 PC health — the quiet background check-up
+
+```
+"Check my PC"
+"Keep an eye on my machine"          → opt-in background watch
+"What's eating my memory?"
+```
+
+Samples disk, RAM, CPU load, battery, temperature, failed systemd services and
+pending updates, then says what needs attention **in plain language, with the
+command that would fix it**:
+
+```
+🩺 PC check-up
+  disk 94.0% · RAM 61.0% · load 0.42 · battery 88% · 52.0°C
+  🟠 Disk 94.0% full — Only 11.2 GB free on /.
+     ↳ software run command='sudo apt-get autoremove && sudo apt-get clean' confirm=true
+  🔵 12 software update(s) available — firefox, vim, curl…
+     ↳ software update all confirm=true
+```
+
+**Read-only and opt-in.** Nothing is installed, changed or restarted — fixes
+are suggested, never applied silently. Each issue alerts once; it only speaks
+up again if it gets worse, or clears and returns. Package repos are checked at
+most every six hours.
+
+---
+
 ## 🧪 Tests
 
 Offline test suite (no network, no API keys, no SDKs needed):
@@ -554,8 +764,8 @@ python -m pytest -q $(grep -o 'python -m pytest -q .*' .github/workflows/ci.yml 
   | sed 's/python -m pytest -q //')
 ```
 
-**1514 tests**, all offline — no network, no API keys, no browser, no SDKs.
-CI runs them on Python 3.11 and 3.12 for every push/PR.
+**2211 tests**, all offline — no network, no API keys, no browser, no SDKs.
+CI runs them on Python **3.11, 3.12, 3.13 and 3.14** for every push/PR.
 
 > Run the CI list rather than a bare `pytest tests/`: one legacy file
 > (`tests/test_telegram_backup_commands.py`) expects a live Telegram config and
@@ -568,13 +778,15 @@ CI runs them on Python 3.11 and 3.12 for every push/PR.
 ```
 main.py                  # voice loop, tool declarations, dispatch
 agent/                   # Brain 2.0: planner, executor, error handler, task queue
-core/                    # AI router, memory, credentials, setup wizard, env setup
+core/                    # AI router (Gemini/Claude/Groq), memory, credentials,
+                         #   setup_flow (in-UI setup), env setup, browser_check
                          #   safe_run (crash net), visible (show-me), alerts,
-                         #   agent_builder, dashboard v2
-actions/                 # 60+ tool agents (one file per capability)
+                         #   agent_builder, dashboard v2, social_inbox,
+                         #   user_profile (encrypted), pc_health
+actions/                 # 86 tool agents (one file per capability)
 config/                  # gitignored configs + committed *.example.json templates
 docs/                    # per-feature guides
-tests/                   # offline pytest suites (1514 tests)
+tests/                   # offline pytest suites (2211 tests)
 logs/                    # gitignored: crashes.log, alerts.log
 reports/                 # gitignored: generated flight/hotel/trip reports
 doctor.py                # setup checker / fixer

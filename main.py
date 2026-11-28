@@ -87,6 +87,14 @@ from actions.instagram_manager import instagram_manager
 from actions.video_manager   import video_manager
 from actions.flight_manager  import flight_manager
 from actions.hotel_manager   import hotel_manager
+from core.setup_flow          import setup_control
+from actions.shopping_manager import shopping_manager
+from core.social_inbox        import social_inbox
+from actions.software_manager import software_manager
+from actions.vision_agent     import vision_agent
+from actions.booking_agent    import booking_agent
+from core.user_profile        import user_profile
+from core.pc_health           import pc_health
 from actions.trip_planner    import trip_planner
 from core.alerts             import alerts_control
 from core.agent_builder      import agent_builder
@@ -1403,6 +1411,204 @@ TOOL_DECLARATIONS = [
                 "query":       {"type": "STRING", "description": "City lookup for airports"},
                 "confirm":     {"type": "STRING"},
                 "save":        {"type": "STRING"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Setup (in-UI API keys) ───────────────────────────────────────────────
+    {
+        "name": "setup_control",
+        "description": (
+            "First-run setup INSIDE the JARVIS window: Gemini (required), Groq and "
+            "Claude keys plus the OS choice. Actions: status, open (show the setup "
+            "panel in the UI), set (provider + value), os. Never opens a separate popup."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":    {"type": "STRING"},
+                "provider":  {"type": "STRING", "description": "gemini | groq | claude"},
+                "value":     {"type": "STRING", "description": "The API key"},
+                "os_system": {"type": "STRING", "description": "linux | windows | mac"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Shopping (all platforms, local + global) ─────────────────────────────
+    {
+        "name": "shopping_manager",
+        "description": (
+            "Shop across Amazon, eBay, AliExpress, Etsy AND the local stores of the "
+            "installation country (Jumia/Kilimall for Kenya, Takealot for SA, "
+            "Flipkart for India, Walmart/BestBuy for US, Argos/Currys for UK, Noon "
+            "for UAE...) or any country you name. Actions: compare (all shops, "
+            "ranked), search, links, best, deals, watch/unwatch/watches/check_watches "
+            "(price alerts), country, countries, open, cart, report. Visible browser. "
+            "Never pays; currencies are never silently converted."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":     {"type": "STRING"},
+                "query":      {"type": "STRING", "description": "What to shop for"},
+                "country":    {"type": "STRING", "description": "KE, NG, US, GB, IN, AE..."},
+                "currency":   {"type": "STRING"},
+                "sites":      {"type": "STRING", "description": "comma-separated subset"},
+                "max_price":  {"type": "NUMBER"},
+                "min_rating": {"type": "NUMBER"},
+                "sort":       {"type": "STRING", "description": "best | price | rating"},
+                "limit":      {"type": "NUMBER"},
+                "target":     {"type": "NUMBER", "description": "Price-drop alert level"},
+                "id":         {"type": "STRING"},
+                "url":        {"type": "STRING"},
+                "confirm":    {"type": "STRING"},
+                "save":       {"type": "STRING"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Social inbox watcher ─────────────────────────────────────────────────
+    {
+        "name": "social_inbox",
+        "description": (
+            "Watch the inboxes of accounts the user is already logged into "
+            "(Instagram, X, Facebook, LinkedIn, WhatsApp Web, Telegram Web, TikTok) "
+            "and alert on NEW messages only. Actions: start (opt-in, platforms + "
+            "interval), check, status, stop, recent, platforms, forget. Read-only: "
+            "never sends or replies, never bypasses 2FA/CAPTCHA."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":    {"type": "STRING"},
+                "platforms": {"type": "STRING", "description": "instagram,x,linkedin..."},
+                "interval":  {"type": "NUMBER", "description": "Seconds, min 60"},
+                "limit":     {"type": "NUMBER"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Software manager (install / update / real terminal) ──────────────────
+    {
+        "name": "software_manager",
+        "description": (
+            "Install and update software, and drive the REAL system terminal. "
+            "Actions: status, updates (read-only), search, installed, install, "
+            "update (name or all), download (official installer), terminal (opens "
+            "the system terminal and types the command so the user watches), run "
+            "(captured output). Every change is previewed and needs confirm=true. "
+            "Catastrophic commands are hard-blocked."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":  {"type": "STRING"},
+                "name":    {"type": "STRING", "description": "Package or app name"},
+                "command": {"type": "STRING", "description": "Shell command to run"},
+                "url":     {"type": "STRING", "description": "Installer download URL"},
+                "filter":  {"type": "STRING"},
+                "timeout": {"type": "NUMBER"},
+                "confirm": {"type": "STRING"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Vision ───────────────────────────────────────────────────────────────
+    {
+        "name": "vision_agent",
+        "description": (
+            "See and understand images. Actions: look (describe/answer about a "
+            "picture at a path or URL), screen (screenshot the desktop and read it), "
+            "read (extract text/OCR), compare (two images, what changed), providers. "
+            "Uses Gemini vision then Claude vision. Use for 'what's in this picture' "
+            "or 'what's on my screen'."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":   {"type": "STRING"},
+                "path":     {"type": "STRING", "description": "Image file path"},
+                "url":      {"type": "STRING", "description": "Image URL"},
+                "path2":    {"type": "STRING", "description": "Second image for compare"},
+                "question": {"type": "STRING"},
+                "provider": {"type": "STRING", "description": "gemini | claude"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── Bookings & sign-ups ──────────────────────────────────────────────────
+    {
+        "name": "booking_agent",
+        "description": (
+            "Fill booking and sign-up forms with the user's saved details, on screen. "
+            "Actions: status, plan (preview what would be typed), open/fill, hotel, "
+            "flight, restaurant, appointment, train, event, car, signup (creates the "
+            "account and stores the generated password encrypted), submit. Stops "
+            "before payment; CAPTCHA and 2FA are handed back to the user."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":  {"type": "STRING"},
+                "url":     {"type": "STRING"},
+                "kind":    {"type": "STRING"},
+                "button":  {"type": "STRING"},
+                "confirm": {"type": "STRING"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── User profile & stored accounts ───────────────────────────────────────
+    {
+        "name": "user_profile",
+        "description": (
+            "The user's details on file for bookings and forms (name, email, phone, "
+            "address, passport...) plus accounts JARVIS created for them. Actions: "
+            "show, set (field=value), missing, accounts, password (site, reveal=true "
+            "to show it), forget. Everything is stored in the encrypted vault."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":     {"type": "STRING"},
+                "full_name":  {"type": "STRING"},
+                "email":      {"type": "STRING"},
+                "phone":      {"type": "STRING"},
+                "address":    {"type": "STRING"},
+                "city":       {"type": "STRING"},
+                "country":    {"type": "STRING"},
+                "site":       {"type": "STRING"},
+                "reveal":     {"type": "STRING"},
+                "confirm":    {"type": "STRING"},
+            },
+            "required": ["action"]
+        }
+    },
+
+    # ── PC health (background check-up) ──────────────────────────────────────
+    {
+        "name": "pc_health",
+        "description": (
+            "Check the PC and say what needs attention: disk, RAM, CPU load, "
+            "battery, temperature, failed services and pending software updates, "
+            "each with the command that would fix it. Actions: check, start "
+            "(opt-in background watch), stop, status, top, history. Read-only — "
+            "nothing is changed without the user asking."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":   {"type": "STRING"},
+                "interval": {"type": "NUMBER", "description": "Seconds, min 120"},
+                "limit":    {"type": "NUMBER"},
+                "updates":  {"type": "STRING"},
             },
             "required": ["action"]
         }
@@ -3285,6 +3491,62 @@ class JarvisLive:
                 )
                 result = r or "Done."
 
+            elif name == "setup_control":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: setup_control(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "shopping_manager":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: shopping_manager(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "social_inbox":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: social_inbox(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "software_manager":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: software_manager(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "vision_agent":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: vision_agent(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "booking_agent":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: booking_agent(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "user_profile":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: user_profile(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
+            elif name == "pc_health":
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: pc_health(parameters=args, player=self.ui, speak=self.speak)
+                )
+                result = r or "Done."
+
             elif name == "hotel_manager":
                 r = await loop.run_in_executor(
                     None,
@@ -3565,9 +3827,32 @@ def main():
     ui = JarvisUI("face.png")
 
     def runner():
-        if is_first_run():
-            print("[JARVIS] 🆕 First run — launching setup wizard...")
-            run_setup_wizard()
+        # First-run setup happens IN the JARVIS window, never in a separate
+        # popup: a tkinter dialog built from this worker thread while PyQt owns
+        # the GUI never reliably surfaces. We flag a request and wait for the
+        # UI to answer; the terminal wizard is only a headless fallback.
+        try:
+            from core.setup_flow import (
+                needs_setup, request_setup, wait_for_setup,
+            )
+            if needs_setup() or is_first_run():
+                print("[JARVIS] 🆕 Setup required — opening the panel in the window...")
+                request_setup()
+                try:
+                    ui.show_setup_overlay()
+                except Exception:
+                    pass
+                answered = wait_for_setup(timeout=900)
+                if answered is None:
+                    print("[JARVIS] ⚠️ Setup not completed in the window; "
+                          "falling back to terminal setup.")
+                    run_setup_wizard()
+                else:
+                    print("[JARVIS] ✅ Setup completed in the window.")
+        except Exception as exc:
+            print(f"[JARVIS] ⚠️ In-UI setup unavailable ({exc}); using fallback.")
+            if is_first_run():
+                run_setup_wizard()
 
         try:
             from core.setup_wizard import (

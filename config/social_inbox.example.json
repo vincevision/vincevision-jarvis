@@ -1,0 +1,5 @@
+{
+  "platforms": ["instagram"],
+  "interval": 180,
+  "enabled": false
+}
