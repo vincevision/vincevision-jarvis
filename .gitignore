@@ -25,6 +25,9 @@ config/flights.json
 config/hotels.json
 config/alerts.json
 config/visible.json
+config/shopping.json
+config/social_inbox.json
+config/pc_health.json
 logs/
 config/google_client_secret.json
 config/notion_config.json

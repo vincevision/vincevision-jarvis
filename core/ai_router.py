@@ -139,6 +139,55 @@ def _ask_grok(
     return response.choices[0].message.content.strip()
 
 
+def _ask_claude(
+    prompt: str,
+    system: str = "",
+    model: str = "claude-sonnet-4-5",
+    temperature: float = 0.7,
+    max_tokens: int = 8192,
+) -> str:
+    """Anthropic Messages API over plain HTTPS.
+
+    Uses `requests` rather than the anthropic SDK so a clone needs no extra
+    package, and an unavailable provider fails soft instead of crashing boot.
+    """
+    keys = _load_keys()
+    api_key = keys.get("anthropic_api_key", "")
+    if not api_key:
+        raise ValueError("No Claude API key found.")
+
+    import requests
+
+    payload = {
+        "model": model,
+        "max_tokens": min(int(max_tokens or 4096), 8192),
+        "temperature": max(0.0, min(float(temperature), 1.0)),
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        payload["system"] = system
+
+    resp = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json=payload,
+        timeout=120,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Claude HTTP {resp.status_code}: {resp.text[:200]}")
+    data = resp.json()
+    parts = [b.get("text", "") for b in data.get("content", [])
+             if isinstance(b, dict) and b.get("type") == "text"]
+    text = "".join(parts).strip()
+    if not text:
+        raise RuntimeError("Claude returned no text")
+    return text
+
+
 # ════════════════════════════════════════════════
 # PROVIDERS LIST — order = fallback priority
 # ════════════════════════════════════════════════
@@ -154,6 +203,15 @@ PROVIDERS = [
             "gemini-1.5-flash-8b",
         ],
         "key":    "gemini_api_key",
+    },
+    {
+        "name":   "Claude",
+        "fn":     _ask_claude,
+        "models": [
+            "claude-sonnet-4-5",
+            "claude-haiku-4-5",
+        ],
+        "key":    "anthropic_api_key",
     },
     {
         "name":   "Groq",
@@ -264,6 +322,11 @@ def ask_gemini(prompt: str, system: str = "", **kwargs) -> str:
     return result["text"] if result["success"] else f"AI Error: {result['error']}"
 
 
+def ask_claude(prompt: str, system: str = "", **kwargs) -> str:
+    result = ask_ai(prompt=prompt, system=system, preferred="claude", **kwargs)
+    return result["text"] if result["success"] else f"Error: {result['error']}"
+
+
 def ask_grok(prompt: str, system: str = "", **kwargs) -> str:
     result = ask_ai(prompt, system=system, preferred="grok", **kwargs)
     return result["text"] if result["success"] else f"AI Error: {result['error']}"
@@ -272,6 +335,52 @@ def ask_grok(prompt: str, system: str = "", **kwargs) -> str:
 def ask_best(prompt: str, system: str = "", **kwargs) -> str:
     result = ask_ai(prompt, system=system, preferred="gemini", **kwargs)
     return result["text"] if result["success"] else f"AI Error: {result['error']}"
+
+
+# ════════════════════════════════════════════════
+# TASK-AWARE ROUTING
+# ════════════════════════════════════════════════
+
+TASK_ROUTES = {
+    "code":   ("claude", "Long code, refactors, debugging, multi-file reasoning."),
+    "reason": ("claude", "Careful multi-step reasoning and analysis."),
+    "write":  ("claude", "Long-form writing, editing and nuance."),
+    "vision": ("gemini", "Images and screenshots."),
+    "fast":   ("groq",   "Short, latency-sensitive replies."),
+    "chat":   ("gemini", "General conversation."),
+    "search": ("gemini", "Grounded answers and lookups."),
+}
+
+
+def route_for(task: str, available: list[str] | None = None) -> str:
+    """Choose a provider for a task kind, honouring which keys actually exist.
+
+    Never blocks a reply: if the ideal provider has no key we fall back to one
+    that does.
+    """
+    have = available
+    if have is None:
+        keys = _load_keys()
+        have = [p["name"].lower() for p in PROVIDERS if keys.get(p["key"], "")]
+    have = [str(h).lower() for h in have]
+    want = TASK_ROUTES.get(str(task or "").lower().strip(), TASK_ROUTES["chat"])[0]
+    if want in have:
+        return want
+    for fallback in ("gemini", "claude", "groq"):
+        if fallback in have:
+            return fallback
+    return want
+
+
+def ask_for_task(task: str, prompt: str, system: str = "", log=None, **kwargs) -> dict:
+    """ask_ai() with the provider chosen from the task kind."""
+    return ask_ai(prompt=prompt, system=system, preferred=route_for(task),
+                  log=log, **kwargs)
+
+
+def providers_status() -> dict:
+    keys = _load_keys()
+    return {p["name"].lower(): bool(keys.get(p["key"], "")) for p in PROVIDERS}
 
 
 def _log(player, message: str):

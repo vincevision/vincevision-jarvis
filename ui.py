@@ -1064,7 +1064,8 @@ class ToolExecutionManager:
 # ══════════════════════════════════════════════════════════════════════════
 
 class SetupOverlay(QWidget):
-    done = pyqtSignal(str, str)
+    done = pyqtSignal(str, str)        # legacy: (gemini_key, os)
+    submitted = pyqtSignal(dict)       # all providers + os
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1109,25 +1110,55 @@ class SetupOverlay(QWidget):
         sep.setStyleSheet(f"color:{C.BORDER};")
         lay.addWidget(sep)
 
-        lay.addWidget(_lbl(
-            "GEMINI API KEY", 8, color=C.TEXT_DIM,
-            align=Qt.AlignmentFlag.AlignLeft
-        ))
-        self._key_input = QLineEdit()
-        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._key_input.setPlaceholderText("AIza…")
-        self._key_input.setFont(QFont("Courier New", 10))
-        self._key_input.setFixedHeight(32)
-        self._key_input.setStyleSheet(f"""
-            QLineEdit {{
-                background:#000d12; color:{C.TEXT};
-                border:1px solid {C.BORDER};
-                border-radius:3px; padding:4px 8px;
-            }}
-            QLineEdit:focus {{ border:1px solid {C.PRI}; }}
-        """)
-        lay.addWidget(self._key_input)
-        lay.addSpacing(10)
+        # One field per model provider. Gemini is required; the others are
+        # optional and unlock model routing (Claude) and fast fallbacks (Groq).
+        self._inputs: dict[str, QLineEdit] = {}
+        for pid, label, hint in (
+            ("gemini", "GEMINI API KEY  (required)", "AIza…"),
+            ("groq",   "GROQ API KEY  (optional, free)", "gsk_…"),
+            ("claude", "CLAUDE API KEY  (optional)", "sk-ant-…"),
+        ):
+            lay.addWidget(_lbl(label, 8, color=C.TEXT_DIM,
+                               align=Qt.AlignmentFlag.AlignLeft))
+            field = QLineEdit()
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            field.setPlaceholderText(hint)
+            field.setFont(QFont("Courier New", 10))
+            field.setFixedHeight(30)
+            field.setStyleSheet(f"""
+                QLineEdit {{
+                    background:#000d12; color:{C.TEXT};
+                    border:1px solid {C.BORDER};
+                    border-radius:3px; padding:4px 8px;
+                }}
+                QLineEdit:focus {{ border:1px solid {C.PRI}; }}
+            """)
+            lay.addWidget(field)
+            self._inputs[pid] = field
+            lay.addSpacing(4)
+
+        # Backwards-compatible alias used elsewhere in this file.
+        self._key_input = self._inputs["gemini"]
+
+        self._status = _lbl("", 8, color=C.ACC2,
+                            align=Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self._status)
+
+        links = QHBoxLayout()
+        links.setSpacing(6)
+        for text, url in (
+            ("Get Gemini key", "https://aistudio.google.com/apikey"),
+            ("Groq", "https://console.groq.com/keys"),
+            ("Claude", "https://console.anthropic.com/settings/keys"),
+        ):
+            lb = QLabel(f'<a href="{url}" style="color:{C.PRI_DIM};">{text}</a>')
+            lb.setOpenExternalLinks(True)
+            lb.setFont(QFont("Courier New", 8))
+            lb.setStyleSheet("background:transparent;")
+            links.addWidget(lb)
+        links.addStretch(1)
+        lay.addLayout(links)
+        lay.addSpacing(8)
 
         lay.addWidget(_lbl(
             "OPERATING SYSTEM", 8, color=C.TEXT_DIM,
@@ -1206,14 +1237,38 @@ class SetupOverlay(QWidget):
                 """)
 
     def _submit(self):
-        key = self._key_input.text().strip()
-        if not key:
-            self._key_input.setStyleSheet(
-                self._key_input.styleSheet() +
-                f" QLineEdit {{ border:1px solid {C.RED}; }}"
-            )
+        values = {pid: w.text().strip() for pid, w in self._inputs.items()}
+        values["os_system"] = self._sel_os
+
+        try:
+            from core.setup_flow import validate_key
+            ok, why = validate_key("gemini", values.get("gemini", ""))
+        except Exception:
+            ok, why = bool(values.get("gemini")), "required"
+        if not ok:
+            self._status.setText(f"Gemini key {why}.")
+            self._status.setStyleSheet(f"color:{C.RED};background:transparent;")
+            self._inputs["gemini"].setFocus()
             return
-        self.done.emit(key, self._sel_os)
+
+        for pid in ("groq", "claude"):
+            raw = values.get(pid, "")
+            if not raw:
+                continue
+            try:
+                from core.setup_flow import validate_key as _vk
+                good, reason = _vk(pid, raw)
+            except Exception:
+                good, reason = True, ""
+            if not good:
+                self._status.setText(f"{pid.title()} key {reason}.")
+                self._status.setStyleSheet(f"color:{C.RED};background:transparent;")
+                self._inputs[pid].setFocus()
+                return
+
+        self._status.setText("")
+        self.submitted.emit(values)
+        self.done.emit(values["gemini"], self._sel_os)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -1486,6 +1541,12 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(200, self._show_setup)
         else:
             QTimer.singleShot(500, self._init_system_monitor)
+
+        # Setup is driven from the GUI thread only. Worker threads flag a
+        # request via core.setup_flow; this timer shows the in-window panel.
+        self._setup_poll = QTimer(self)
+        self._setup_poll.timeout.connect(self._poll_setup_request)
+        self._setup_poll.start(400)
 
         QShortcut(QKeySequence("F4"),
                   self).activated.connect(self._toggle_mute)
@@ -2094,18 +2155,71 @@ class MainWindow(QMainWindow):
                     and bool(d.get("os_system")))
         except: return False
 
+    def _poll_setup_request(self):
+        """GUI-thread pickup of a setup request raised by a worker thread."""
+        try:
+            from core.setup_flow import pending
+            if pending() and self._overlay is None:
+                self._show_setup()
+        except Exception:
+            pass
+
+    def show_setup_overlay(self):
+        """Public entry point (also used by the setup_control tool)."""
+        try:
+            from core.setup_flow import request_setup
+            request_setup()
+        except Exception:
+            pass
+        QTimer.singleShot(0, self._show_setup)
+
     def _show_setup(self):
+        if self._overlay is not None:
+            self._overlay.raise_()
+            self._overlay.setFocus()
+            self.raise_()
+            self.activateWindow()
+            return
         ov = SetupOverlay(self.centralWidget())
         cw = self.centralWidget()
-        ow, oh = 460, 390
+        ow, oh = 480, 560
         ov.setGeometry(
             (cw.width()-ow)//2, (cw.height()-oh)//2, ow, oh
         )
+        ov.submitted.connect(self._on_setup_submitted)
         ov.done.connect(self._on_setup_done)
         ov.show()
+        ov.raise_()
         self._overlay = ov
+        # Bring the whole window forward so setup is never hidden behind it.
+        self.raise_()
+        self.activateWindow()
+        self._append_log("SYSTEM: Setup required — enter your keys above.")
+
+    def _on_setup_submitted(self, values: dict):
+        """Save every provider through the shared setup flow, then release
+        any worker thread waiting on the handshake."""
+        try:
+            from core.setup_flow import submit_setup
+            result = submit_setup(values)
+        except Exception as exc:
+            self._append_log(f"SYSTEM: Setup could not be saved ({exc}).")
+            return
+        self._ready = bool(result.get("complete"))
+        if self._overlay:
+            self._overlay.hide()
+            self._overlay.deleteLater()
+            self._overlay = None
+        saved = ", ".join(result.get("saved") or []) or "no new keys"
+        self._append_log(f"SYSTEM: Setup saved ({saved}). JARVIS online.")
+        self._apply_state("LISTENING")
+        QTimer.singleShot(500, self._init_system_monitor)
 
     def _on_setup_done(self, key: str, os_name: str):
+        # Legacy path: only runs if the dict-based handler did not already
+        # complete setup (it clears _overlay).
+        if self._overlay is None:
+            return
         os.makedirs(CONFIG_DIR, exist_ok=True)
         API_FILE.write_text(
             json.dumps(
@@ -2129,7 +2243,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._overlay and self._overlay.isVisible():
-            ow, oh = 460, 390
+            ow, oh = 480, 560
             cw = self.centralWidget()
             self._overlay.setGeometry(
                 (cw.width()-ow)//2, (cw.height()-oh)//2, ow, oh

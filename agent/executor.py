@@ -311,6 +311,38 @@ def _call_tool_inner(tool: str, parameters: dict, speak: Callable | None) -> str
     elif tool == "flight_manager":
         from actions.flight_manager import flight_manager
         return flight_manager(parameters=parameters, player=None, speak=speak) or "Done."
+    elif tool == "setup_control":
+        from core.setup_flow import setup_control
+        return setup_control(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "shopping_manager":
+        from actions.shopping_manager import shopping_manager
+        return shopping_manager(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "social_inbox":
+        from core.social_inbox import social_inbox
+        return social_inbox(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "software_manager":
+        from actions.software_manager import software_manager
+        return software_manager(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "vision_agent":
+        from actions.vision_agent import vision_agent
+        return vision_agent(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "booking_agent":
+        from actions.booking_agent import booking_agent
+        return booking_agent(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "user_profile":
+        from core.user_profile import user_profile
+        return user_profile(parameters=parameters, player=None, speak=speak) or "Done."
+
+    elif tool == "pc_health":
+        from core.pc_health import pc_health
+        return pc_health(parameters=parameters, player=None, speak=speak) or "Done."
+
     elif tool == "hotel_manager":
         from actions.hotel_manager import hotel_manager
         return hotel_manager(parameters=parameters, player=None, speak=speak) or "Done."

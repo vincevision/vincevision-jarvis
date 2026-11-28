@@ -248,6 +248,60 @@ flight_manager
   flex_days: 0-7 (flexible); target: alert price (watch); id: watch id (unwatch)
   confirm: "FLIGHT CONFIRMED" for book (opens the site only; never enters payment)
 
+setup_control
+  action: "status" | "open" | "set" | "os" (required)
+  provider: gemini | groq | claude; value: the API key; os_system: linux|windows|mac
+  Setup happens INSIDE the JARVIS window — never a separate popup.
+
+shopping_manager
+  action: "compare" | "search" | "links" | "best" | "deals" | "watch" | "unwatch" |
+          "watches" | "check_watches" | "country" | "countries" | "open" | "cart" |
+          "report" | "help" (required)
+  query: what to buy; country: KE/NG/ZA/US/GB/DE/IN/AE/CA/AU... (default: detected)
+  currency; sites: comma-separated; max_price; min_rating; sort: best|price|rating
+  limit; target: price-drop alert; id: watch id; url: product page; save: true
+  Searches Amazon/eBay/AliExpress/Etsy PLUS that country's local stores.
+  Never pays. Currencies are never silently converted.
+
+social_inbox
+  action: "start" | "check" | "status" | "stop" | "recent" | "platforms" |
+          "forget" | "help" (required)
+  platforms: instagram,x,facebook,linkedin,whatsapp,telegram,tiktok (or all)
+  interval: seconds (min 60, default 180); limit: how many recent to show
+  OPT-IN and read-only. Alerts only on genuinely new messages.
+
+software_manager
+  action: "status" | "updates" | "search" | "installed" | "install" | "update" |
+          "download" | "terminal" | "run" | "help" (required)
+  name: package/app; command: shell command; url: installer URL; filter; timeout
+  confirm: true (required for install/update/download/terminal/run)
+  "terminal" opens the REAL system terminal and types the command visibly.
+  Catastrophic commands are hard-blocked even with confirm.
+
+vision_agent
+  action: "look" | "screen" | "read" | "compare" | "providers" | "help" (required)
+  path: image file; url: image URL; path2: second image (compare); question; provider
+  Use for "what's in this picture" / "what's on my screen" / "read this screenshot".
+
+booking_agent
+  action: "status" | "plan" | "open" | "fill" | "hotel" | "flight" | "restaurant" |
+          "appointment" | "train" | "event" | "car" | "signup" | "submit" (required)
+  url: booking or sign-up page; kind; button: submit label; confirm: true
+  Fills the user's saved details on screen, stops before payment.
+  signup generates a strong password and stores it in the encrypted vault.
+
+user_profile
+  action: "show" | "set" | "missing" | "accounts" | "password" | "forget" (required)
+  full_name / email / phone / address / city / country / postal_code / company ...
+  site: for password/forget; reveal: true to show a stored password; confirm: true
+  Everything is stored encrypted; passwords are masked unless reveal=true.
+
+pc_health
+  action: "check" | "start" | "stop" | "status" | "top" | "history" | "help" (required)
+  interval: seconds (min 120, default 900); limit; updates: true|false
+  Read-only check-up: disk, RAM, load, battery, temperature, failed services,
+  pending updates — each with the fix command. Background watch is OPT-IN.
+
 hotel_manager
   action: "compare" | "search" | "links" | "flexible" | "watch" | "unwatch" |
           "watches" | "check_watches" | "report" | "book" | "help" (required)

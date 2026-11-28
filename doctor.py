@@ -33,6 +33,9 @@ TEMPLATES = {
     "telegram_config.example.json": "telegram_config.json",
     "notion_config.example.json": "notion_config.json",
     "scope.example.json": "scope.json",
+    "shopping.example.json": "shopping.json",
+    "social_inbox.example.json": "social_inbox.json",
+    "pc_health.example.json": "pc_health.json",
 }
 
 # (import name, pip name, essential?) — checked with find_spec, never imported.

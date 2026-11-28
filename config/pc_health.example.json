@@ -1,0 +1,9 @@
+{
+  "disk_percent": 90,
+  "memory_percent": 90,
+  "load_per_cpu": 2.0,
+  "battery_percent": 15,
+  "temp_c": 85,
+  "failed_services": 1,
+  "updates": 1
+}
