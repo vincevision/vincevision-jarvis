@@ -194,6 +194,20 @@ def _delete(path: str, name: str, permanent: bool, params: dict, player=None) ->
 
 
 def _launch_app(name: str) -> str:
+    # A terminal needs session-correct DISPLAY/XAUTHORITY, the right argv for
+    # the resolved binary, and a liveness check — core.terminal does all three.
+    if (name or "").lower().strip() in ("terminal", "console", "shell", "konsole",
+                                        "qterminal", "xterm"):
+        from core.terminal import launch, resolve_name
+        result = launch("")
+        if not result["ok"]:
+            lines = [f"🛑 Could not open a terminal: {result['error']}"]
+            if result.get("hint"):
+                lines.append(f"↳ {result['hint']}")
+            lines.append("Say 'terminal diagnostics' for details.")
+            return "\n".join(lines)
+        return f"✅ Opened {resolve_name(result['terminal'])}."
+
     cmd = _app_command(name)
     if not cmd:
         return (f"I don't know how to open '{name}'. Try: browser, terminal, "

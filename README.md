@@ -696,6 +696,41 @@ Before proposing any install, JARVIS checks the package actually exists in your
 repositories. If it doesn't, you get the real reason plus the official download
 page or a search suggestion — never a command that was always going to fail.
 
+### 🖥️ "Why won't it open a terminal?"
+
+Three things used to break this, all silently — now fixed in `core/terminal.py`:
+
+1. **Kali's default terminal is `qterminal`, and it wasn't in the list.** Neither
+   were Terminator, Tilix, MATE/LXDE terminals, foot, wezterm, sakura or st. The
+   candidate list is now **23 terminals**, and if `PATH` is stripped (sudo,
+   systemd) it also scans `/usr/bin`, `/bin`, `/usr/local/bin`, `/snap/bin`.
+2. **`x-terminal-emulator` is a symlink.** Its *target* decides the arguments —
+   `gnome-terminal` needs `--`, `qterminal` needs `-e`, `xfce4-terminal` needs
+   `-x`, Terminator takes one quoted string, foot takes the command directly.
+   The symlink is now resolved and the right argv built per terminal.
+3. **It claimed success without checking.** Under `sudo`, `DISPLAY` /
+   `XAUTHORITY` / D-Bus pointed at root's nonexistent session, so the terminal
+   exited instantly — and stderr went to `/dev/null`, so you still saw
+   "✅ Opened". Now the session environment is rebuilt for the **real desktop
+   user** (via `SUDO_UID`), and the process is checked after launch. If it died,
+   you get the actual error and a fix, not a false success.
+
+Ask **"terminal diagnostics"** for the full picture:
+
+```
+🖥️ Terminal diagnostics
+  Installed: qterminal, xterm
+  Would use: /usr/bin/x-terminal-emulator → qterminal
+  argv style: /usr/bin/x-terminal-emulator -e bash -lc …
+  DISPLAY=:0
+  XAUTHORITY=/home/vincent/.Xauthority
+  XDG_RUNTIME_DIR=/run/user/1000
+  Desktop session uid=1000 home=/home/vincent
+```
+
+If no terminal is installed at all, it tells you the exact install command for
+your package manager rather than just failing.
+
 **sudo passwords are never typed into a hidden prompt.** A captured `sudo` that
 wants a password blocks on a prompt nobody can see until the timeout kills it.
 JARVIS probes with `sudo -n true` first and, if a password is needed, opens a
@@ -790,7 +825,7 @@ python -m pytest -q $(grep -o 'python -m pytest -q .*' .github/workflows/ci.yml 
   | sed 's/python -m pytest -q //')
 ```
 
-**2306 tests**, all offline — no network, no API keys, no browser, no SDKs.
+**2397 tests**, all offline — no network, no API keys, no browser, no SDKs.
 CI runs them on Python **3.11, 3.12, 3.13 and 3.14** for every push/PR.
 
 > Run the CI list rather than a bare `pytest tests/`: one legacy file
@@ -808,11 +843,11 @@ core/                    # AI router (Gemini/Claude/Groq), memory, credentials,
                          #   setup_flow (in-UI setup), env setup, browser_check
                          #   safe_run (crash net), visible (show-me), alerts,
                          #   agent_builder, dashboard v2, social_inbox,
-                         #   user_profile (encrypted), pc_health
+                         #   user_profile (encrypted), pc_health, terminal
 actions/                 # 86 tool agents (one file per capability)
 config/                  # gitignored configs + committed *.example.json templates
 docs/                    # per-feature guides
-tests/                   # offline pytest suites (2306 tests)
+tests/                   # offline pytest suites (2397 tests)
 logs/                    # gitignored: crashes.log, alerts.log
 reports/                 # gitignored: generated flight/hotel/trip reports
 doctor.py                # setup checker / fixer

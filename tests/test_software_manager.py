@@ -194,10 +194,22 @@ def test_vendor_page_lookup():
 # ── Terminal ──────────────────────────────────────────────────────────────
 
 def test_find_terminal(monkeypatch):
+    """Returns a usable PATH, not just a name — PATH may be stripped."""
     monkeypatch.setattr(swm, "SYSTEM", "Linux")
     monkeypatch.setattr(swm.shutil, "which",
                         lambda n: "/usr/bin/konsole" if n == "konsole" else None)
-    assert swm.find_terminal() == "konsole"
+    from core.terminal import resolve_name
+    found = swm.find_terminal()
+    assert found == "/usr/bin/konsole"
+    assert resolve_name(found) == "konsole"
+
+
+def test_find_terminal_includes_kali_default(monkeypatch):
+    """qterminal is Kali's default and used to be missing entirely."""
+    monkeypatch.setattr(swm.shutil, "which",
+                        lambda n: "/usr/bin/qterminal" if n == "qterminal" else None)
+    from core.terminal import resolve_name
+    assert resolve_name(swm.find_terminal()) == "qterminal"
 
 
 def test_find_terminal_none(monkeypatch):
