@@ -202,9 +202,24 @@ def test_run_empty():
 # ── open_app ────────────────────────────────────────────────────────────────
 
 def test_open_app_known(monkeypatch):
-    monkeypatch.setattr(pc.subprocess, "Popen", lambda *a, **k: None)
+    import core.terminal as term
+    monkeypatch.setattr(term, "launch", lambda *a, **k: {
+        "ok": True, "terminal": "/usr/bin/qterminal", "argv": [], "pid": 42,
+        "error": "", "hint": ""})
     out = pc.pc_controller({"action": "open_app", "name": "terminal"})
-    assert "Opened" in out
+    assert "Opened" in out and "qterminal" in out
+
+
+def test_open_terminal_failure_is_reported(monkeypatch):
+    """It must not claim success when the window never appeared."""
+    import core.terminal as term
+    monkeypatch.setattr(term, "launch", lambda *a, **k: {
+        "ok": False, "terminal": "", "argv": [], "pid": 0,
+        "error": "cannot open display", "hint": "export DISPLAY"})
+    out = pc.pc_controller({"action": "open_app", "name": "terminal"})
+    assert "Could not open" in out
+    assert "cannot open display" in out
+    assert "export DISPLAY" in out
 
 
 def test_open_app_unknown():

@@ -420,50 +420,41 @@ TERMINALS = {
 
 
 def find_terminal(which=None) -> str:
-    finder = which or shutil.which
-    for cand in TERMINALS.get(SYSTEM, TERMINALS["Linux"]):
-        if finder(cand):
-            return cand
-    return ""
+    """First installed terminal. Delegates to core.terminal (wide list)."""
+    from core.terminal import find_terminal as _find
+    return _find(which=which)
 
 
 def terminal_launch(terminal: str, command: str) -> list[str]:
-    """argv that opens `terminal` and runs `command`, leaving the window open."""
-    term = Path(str(terminal)).name
-    cmd = str(command or "")
-    if term in ("gnome-terminal", "xfce4-terminal", "mate-terminal"):
-        return [terminal, "--", "bash", "-lc", f"{cmd}; exec bash"]
-    if term == "konsole":
-        return [terminal, "-e", "bash", "-lc", f"{cmd}; exec bash"]
-    if term in ("alacritty", "kitty", "xterm", "x-terminal-emulator", "terminator"):
-        return [terminal, "-e", "bash", "-lc", f"{cmd}; exec bash"]
-    if term == "wt":
-        return [terminal, "powershell", "-NoExit", "-Command", cmd]
-    if term == "powershell":
-        return [terminal, "-NoExit", "-Command", cmd]
-    if term == "cmd":
-        return [terminal, "/k", cmd]
-    if SYSTEM == "Darwin":
-        script = f'tell application "Terminal" to do script "{cmd}"'
-        return ["osascript", "-e", script]
-    return [terminal, "-e", cmd]
+    """argv for the resolved terminal binary (see core.terminal)."""
+    from core.terminal import terminal_argv
+    return terminal_argv(terminal, command, system=SYSTEM)
 
 
 def open_terminal(command: str = "", narrator: Narrator | None = None) -> str:
-    """Open the real system terminal, optionally running a command in it."""
+    """Open the real system terminal and VERIFY it stayed up."""
+    from core.terminal import launch, resolve_name
     n = narrator or Narrator()
     term = find_terminal()
     if not term:
-        return ("No system terminal found. Install one (gnome-terminal, konsole, "
-                "xfce4-terminal…) or use software run to execute captured.")
-    argv = terminal_launch(term, command) if command else [term]
-    n.doing(f"Opening {Path(term).name}" + (f" and running: {command[:80]}" if command else ""))
-    try:
-        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-    except Exception as exc:
-        return f"Could not open the terminal: {exc}"
-    return (f"🖥️ Opened {Path(term).name}"
+        from core.terminal import install_hint
+        return ("No system terminal found. Install one ("
+                + install_hint(primary_manager())
+                + ") or use 'software run' to execute captured. "
+                "Say 'terminal diagnostics' for details.")
+    n.doing(f"Opening {resolve_name(term)}"
+            + (f" and running: {command[:80]}" if command else ""))
+    result = launch(command, terminal=term)
+    if not result["ok"]:
+        n.warn(f"Terminal did not open: {result['error'][:90]}")
+        lines = [f"🛑 Could not open a terminal: {result['error']}"]
+        if result.get("hint"):
+            lines.append(f"↳ {result['hint']}")
+        lines.append("Say 'terminal diagnostics' for the full picture, or use "
+                     "'software run' to execute captured instead.")
+        return "\n".join(lines)
+    n.done(f"{resolve_name(result['terminal'])} is open")
+    return (f"🖥️ Opened {resolve_name(result['terminal'])}"
             + (f" and ran:\n  {command}" if command else "")
             + "\nThe window stays open so you can see the output.")
 
@@ -587,6 +578,7 @@ HELP = """💿 Software Manager
   software update <name|all> confirm=true
   software download <url> confirm=true
   software terminal [command] confirm=true   — real terminal window, you watch
+  software terminal_diag                     — why won't a terminal open?
   software run <command> confirm=true        — captured output
   software installed [filter]
   software webapp <name> [url]        — desktop launcher for a website
@@ -809,6 +801,10 @@ def software_manager(parameters: dict, player=None, speak=None) -> str:
         result = run_captured(cmd, timeout=RUN_TIMEOUT_S)
         mark = "✅" if result.get("ok") else "⚠️"
         return f"{mark} {cmd}\n\n{result.get('output', '')}"
+
+    if action in ("terminal_diag", "terminal_diagnostics", "diagnose_terminal"):
+        from core.terminal import diagnostics
+        return diagnostics()
 
     if action in ("terminal", "open_terminal"):
         command = str(params.get("command") or params.get("text") or "").strip()
