@@ -3657,7 +3657,10 @@ class JarvisLive:
             self.ui.set_state("LISTENING")
 
         result_str = _truncate_result(str(result), name)
-        print(f"[JARVIS] 📤 {name} → {result_str[:80]}")
+        preview = " ".join(result_str.split())
+        if len(preview) > 200:
+            preview = preview[:200].rsplit(" ", 1)[0] + " …"
+        print(f"[JARVIS] 📤 {name} → {preview}")
 
         return types.FunctionResponse(
             id=fc.id, name=name,

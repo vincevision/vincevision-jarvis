@@ -170,6 +170,47 @@ def install_command(name: str, manager: str = "") -> str:
     return templates.get(mgr, "")
 
 
+
+def package_query_command(name: str, manager: str = "") -> str:
+    """Read-only 'does this package exist?' probe for the local repos."""
+    mgr = manager or primary_manager()
+    safe = shlex.quote(str(name or ""))
+    return {
+        "apt-get": f"apt-cache show {safe}", "apt": f"apt-cache show {safe}",
+        "dnf": f"dnf info {safe}", "yum": f"yum info {safe}",
+        "pacman": f"pacman -Si {safe}", "zypper": f"zypper info {safe}",
+        "apk": f"apk search -e {safe}", "brew": f"brew info {safe}",
+        "winget": f"winget show {name}", "choco": f"choco search {name} --exact",
+        "snap": f"snap info {safe}", "flatpak": f"flatpak search {safe}",
+    }.get(mgr, "")
+
+
+def package_exists(name: str, manager: str = "", runner=None) -> bool | None:
+    """True / False, or None when we genuinely cannot tell.
+
+    None means "don't block the install" — an offline machine or an unfamiliar
+    package manager must not stop a legitimate request.
+    """
+    cmd = package_query_command(name, manager)
+    if not cmd:
+        return None
+    probe = runner or run_captured
+    try:
+        res = probe(cmd, timeout=60)
+    except Exception:
+        return None
+    out = str(res.get("output") or "")
+    low = out.lower()
+    if any(marker in low for marker in (
+            "no packages found", "unable to locate package", "not found",
+            "no matches found", "error: no package", "no such package",
+            "package not found", "did not find")):
+        return False
+    if res.get("ok") and out.strip() and "(no output)" not in out:
+        return True
+    return None
+
+
 def update_command(name: str = "", manager: str = "") -> str:
     mgr = manager or primary_manager()
     safe = shlex.quote(name) if name else ""
@@ -254,6 +295,118 @@ VENDOR_PAGES = {
 def vendor_page(name: str) -> str:
     key = str(name or "").lower().strip().replace(" ", "")
     return VENDOR_PAGES.get(key, "")
+
+
+
+# Sites people ask to "install". These are web apps, not distro packages —
+# `apt-get install youtube` can never work, so we offer a desktop launcher.
+WEB_APPS = {
+    "youtube": "https://www.youtube.com",
+    "gmail": "https://mail.google.com",
+    "google": "https://www.google.com",
+    "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "twitter": "https://x.com",
+    "x": "https://x.com",
+    "netflix": "https://www.netflix.com",
+    "chatgpt": "https://chat.openai.com",
+    "claude": "https://claude.ai",
+    "notion": "https://www.notion.so",
+    "github": "https://github.com",
+    "reddit": "https://www.reddit.com",
+    "tiktok": "https://www.tiktok.com",
+    "linkedin": "https://www.linkedin.com",
+    "outlook": "https://outlook.live.com",
+    "google docs": "https://docs.google.com",
+    "google drive": "https://drive.google.com",
+    "google calendar": "https://calendar.google.com",
+    "youtube music": "https://music.youtube.com",
+}
+
+INSTALLER_SUFFIXES = (".deb", ".rpm", ".appimage", ".exe", ".msi", ".pkg",
+                      ".dmg", ".tar.gz", ".tar.xz", ".zip", ".run", ".sh")
+
+
+def web_app_url(name: str) -> str:
+    return WEB_APPS.get(str(name or "").lower().strip().replace("-", " "), "")
+
+
+def is_installer_url(url: str) -> bool:
+    path = str(url or "").split("?")[0].lower()
+    return path.endswith(INSTALLER_SUFFIXES)
+
+
+def looks_like_web_app(name: str, url: str = "") -> bool:
+    """A known web service, or a plain website URL rather than an installer."""
+    if web_app_url(name):
+        return True
+    u = str(url or "").strip()
+    if u.startswith(("http://", "https://")) and not is_installer_url(u):
+        return True
+    return False
+
+
+def desktop_entry(name: str, url: str) -> str:
+    """A freedesktop .desktop launcher that opens the site as an app window."""
+    label = str(name or "Web App").strip().title()
+    browser = ""
+    for cand in ("chromium", "google-chrome", "chrome", "firefox"):
+        if shutil.which(cand):
+            browser = cand
+            break
+    if browser in ("chromium", "google-chrome", "chrome"):
+        exec_line = f"{browser} --app={url}"
+    elif browser:
+        exec_line = f"{browser} {url}"
+    else:
+        exec_line = f"xdg-open {url}"
+    return (f"[Desktop Entry]\nType=Application\nName={label}\n"
+            f"Exec={exec_line}\nIcon=web-browser\nTerminal=false\n"
+            f"Categories=Network;WebBrowser;\n")
+
+
+def install_web_app(name: str, url: str) -> dict:
+    """Write a launcher into ~/.local/share/applications. No root needed."""
+    label = str(name or "webapp").strip().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", label).strip("-") or "webapp"
+    folder = Path(os.path.expanduser("~")) / ".local" / "share" / "applications"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"jarvis-{slug}.desktop"
+        target.write_text(desktop_entry(name, url), encoding="utf-8")
+        try:
+            target.chmod(0o755)
+        except OSError:
+            pass
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)[:140]}
+    return {"ok": True, "path": str(target), "url": url}
+
+
+# ── sudo without a TTY ────────────────────────────────────────────────────
+
+def needs_root(command: str) -> bool:
+    cmd = str(command or "")
+    return bool(re.search(r"\bsudo\b", cmd)) or bool(
+        re.search(r"\b(apt-get|apt|dnf|yum|pacman|zypper|apk)\b", cmd))
+
+
+def sudo_state(command: str = "sudo true", runner=None) -> str:
+    """'ok' | 'password' | 'missing' | 'unnecessary'.
+
+    A captured `sudo` that wants a password blocks forever on a prompt nobody
+    can see, then dies on the timeout. Detect it first and use a real terminal.
+    """
+    if not needs_root(command):
+        return "unnecessary"
+    if not shutil.which("sudo"):
+        return "missing"
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return "ok"
+    probe = runner or run_captured
+    res = probe("sudo -n true", timeout=10)
+    return "ok" if res.get("ok") else "password"
 
 
 # ── Terminal ───────────────────────────────────────────────────────────────
@@ -436,15 +589,28 @@ HELP = """💿 Software Manager
   software terminal [command] confirm=true   — real terminal window, you watch
   software run <command> confirm=true        — captured output
   software installed [filter]
+  software webapp <name> [url]        — desktop launcher for a website
+Websites (YouTube, Gmail…) are not distro packages: 'install youtube' offers a
+launcher instead of a doomed apt command. Commands needing your sudo password
+are handed to a real terminal rather than hanging on an invisible prompt.
 Read-only actions need no confirmation. Changes show the exact command first.
 """
 
 
 def _confirmed(params: dict) -> bool:
-    flag = params.get("confirm")
-    if str(flag).lower() in ("1", "true", "yes", "on"):
+    """Accept an explicit affirmative, whichever tool's token the model used.
+
+    The planner sometimes reuses another agent's phrase ("PHANTOM CONFIRMED").
+    Rejecting that silently made confirmed actions loop forever, so any
+    deliberate "… CONFIRMED" token counts. Empty/absent still means no.
+    """
+    flag = str(params.get("confirm", "")).strip()
+    if not flag:
+        return False
+    low = flag.lower()
+    if low in ("1", "true", "yes", "on", "y", "confirm", "confirmed"):
         return True
-    return str(params.get("confirm", "")).strip() == CONFIRM_TEXT
+    return low.endswith("confirmed")
 
 
 @safe_tool("software_manager")
@@ -511,10 +677,41 @@ def software_manager(parameters: dict, player=None, speak=None) -> str:
         if not cmd:
             return "No supported package manager to list from."
         result = run_captured(cmd, timeout=180)
-        filt = str(params.get("filter") or params.get("name") or "").lower()
-        lines = [ln for ln in result.get("output", "").splitlines()
-                 if not filt or filt in ln.lower()]
+        filt = str(params.get("filter") or params.get("name") or "").lower().strip()
+        raw = [ln for ln in result.get("output", "").splitlines() if ln.strip()]
+        lines = [ln for ln in raw if not filt or filt in ln.lower()]
+        if not lines:
+            if filt:
+                page = vendor_page(filt)
+                web = web_app_url(filt)
+                hint = ""
+                if web:
+                    hint = (f"\n'{filt}' is a website, not a package — say "
+                            f"'install {filt} as an app' and I'll make a launcher.")
+                elif page:
+                    hint = f"\nOfficial download page: {page}"
+                else:
+                    hint = (f"\nTry 'software search {filt}' to look in the repos.")
+                return (f"💿 Nothing installed matches '{filt}' "
+                        f"({len(raw)} packages checked).{hint}")
+            return ("💿 Could not read the installed-package list"
+                    + (f": {result.get('output', '')[:150]}" if result.get("output") else "."))
         return f"💿 Installed ({len(lines)} shown):\n" + "\n".join(lines[:60])
+
+    if action in ("webapp", "web_app", "launcher"):
+        name = str(params.get("name") or params.get("app") or "").strip()
+        url = str(params.get("url") or "").strip() or web_app_url(name)
+        if not url:
+            return ("Which site? e.g. software webapp name=youtube "
+                    "url=https://www.youtube.com")
+        if not url.startswith(("http://", "https://")):
+            url = "https://" + url
+        label = name or url.split("//")[-1].split("/")[0]
+        res = install_web_app(label, url)
+        if not res.get("ok"):
+            return f"Could not create the launcher: {res.get('error')}"
+        return (f"🌐 Added '{label}' to your applications menu.\n"
+                f"  Launcher: {res['path']}\n  Opens: {url}")
 
     if action == "download":
         url = str(params.get("url") or "").strip()
@@ -540,6 +737,39 @@ def software_manager(parameters: dict, player=None, speak=None) -> str:
         name = str(params.get("name") or params.get("package") or "").strip()
         if action in ("install", "remove", "uninstall") and not name:
             return f"What should I {action}? e.g. software {action} firefox"
+        if action == "install" and looks_like_web_app(name, str(params.get("url") or "")):
+            site_url = web_app_url(name) or str(params.get("url") or "").strip()
+            if not site_url.startswith(("http://", "https://")):
+                site_url = "https://" + site_url
+            label = name or site_url.split("//")[-1].split("/")[0]
+            if not _confirmed(params):
+                return (f"🌐 '{label}' is a website, not a distro package — "
+                        f"apt has no '{name or label}' package.\n"
+                        f"I can add a desktop launcher that opens {site_url} "
+                        "in its own window.\nConfirm with confirm=true, or say "
+                        "'open it' to just browse there.")
+            n.doing(f"Adding a desktop launcher for {label}")
+            res = install_web_app(label, site_url)
+            if not res.get("ok"):
+                return f"Could not create the launcher: {res.get('error')}"
+            return (f"🌐 Added '{label}' to your applications menu.\n"
+                    f"  Launcher: {res['path']}\n  Opens: {site_url}\n"
+                    "It appears as a normal app; no root needed.")
+
+        if action == "install":
+            exists = package_exists(name, mgr)
+            if exists is False:
+                page = vendor_page(name)
+                web = web_app_url(name)
+                lines = [f"❌ '{name}' isn't in the {mgr or 'system'} repositories."]
+                if web:
+                    lines.append(f"It's a website — say 'install {name} as an app' "
+                                 "for a desktop launcher.")
+                if page:
+                    lines.append(f"Official download page: {page}")
+                lines.append(f"Try 'software search {name}' for the real package name.")
+                return "\n".join(lines)
+
         if action in ("remove", "uninstall"):
             cmd = {"apt-get": f"sudo apt-get remove -y {shlex.quote(name)}",
                    "dnf": f"sudo dnf remove -y {shlex.quote(name)}",
@@ -561,7 +791,20 @@ def software_manager(parameters: dict, player=None, speak=None) -> str:
             return f"🛑 I won't run that — it looks like {risk['reason']}."
         if not _confirmed(params):
             notes = ("\n  ⚠️ " + "; ".join(risk["notes"])) if risk["notes"] else ""
-            return f"📋 I would run:\n  {cmd}{notes}\nConfirm with confirm=true."
+            return (f"📋 I would run:\n  {cmd}{notes}\n"
+                    "Confirm with confirm=true (any '… CONFIRMED' token also works).")
+        # A captured sudo that wants a password hangs on an invisible prompt
+        # until the timeout kills it. Hand it to a real terminal instead.
+        state = sudo_state(cmd)
+        if state == "password":
+            n.warn("This needs your sudo password — opening a terminal for it.")
+            opened = open_terminal(cmd, n)
+            return (f"🔑 '{cmd.split()[0]}' needs your sudo password, which I "
+                    "can't type for you.\n" + opened +
+                    "\nType your password there; the window stays open.")
+        if state == "missing":
+            return ("🔑 This needs root but `sudo` isn't installed. Run it as "
+                    "root, or install sudo first.")
         n.doing(f"Running: {cmd[:90]}", speak_it=True)
         result = run_captured(cmd, timeout=RUN_TIMEOUT_S)
         mark = "✅" if result.get("ok") else "⚠️"

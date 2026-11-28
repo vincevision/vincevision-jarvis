@@ -358,7 +358,15 @@ def test_install_requires_confirm(soft, no_run, monkeypatch):
     monkeypatch.setattr(swm, "primary_manager", lambda: "apt-get")
     out = swm.software_manager({"action": "install", "name": "htop"})
     assert "I would run" in out and "confirm=true" in out
-    assert no_run == []
+    # A read-only existence probe is allowed; nothing may be *installed*.
+    mutating = [c for c in no_run
+                if "install" in " ".join(c) or "upgrade" in " ".join(c)]
+    assert mutating == []
+
+
+def test_existence_probe_is_read_only():
+    cmd = swm.package_query_command("htop", "apt-get")
+    assert "show" in cmd and "install" not in cmd
 
 
 def test_install_with_confirm_runs(soft, no_run, monkeypatch):

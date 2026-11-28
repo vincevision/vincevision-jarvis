@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import shutil
 import string
 import subprocess
 import sys
@@ -369,6 +370,26 @@ def _screen_find(description: str) -> tuple[int, int] | None:
     return None
 
 
+# Commands that legitimately take minutes. A 30s cap killed `apt-get upgrade`
+# mid-transaction, which is both useless and risky.
+LONG_RUNNING = (
+    r"\b(apt-get|apt|dnf|yum|pacman|zypper|apk|brew|winget|choco|snap|flatpak)\b",
+    r"\b(pip|pip3|npm|yarn|pnpm|cargo|gem)\b.*\b(install|update|upgrade|add)\b",
+    r"\b(make|cmake|ninja|docker\s+(build|pull)|git\s+clone)\b",
+    r"\b(playwright)\b.*\binstall\b",
+)
+LONG_TIMEOUT_S = 900
+
+
+def suggested_timeout(command: str, default: int = 30) -> int:
+    """Give package managers and builds room to finish."""
+    cmd = str(command or "")
+    for pattern in LONG_RUNNING:
+        if re.search(pattern, cmd, re.IGNORECASE):
+            return LONG_TIMEOUT_S
+    return default
+
+
 def _run_shell_command(command: str, timeout: int = 30) -> str:
     """Execute a raw shell command safely."""
     try:
@@ -444,7 +465,25 @@ def computer_control(
             )
             if not command:
                 return "No command provided."
-            timeout = int(params.get("timeout", 30))
+            requested = params.get("timeout")
+            try:
+                timeout = int(requested) if requested is not None else \
+                    suggested_timeout(command)
+            except (TypeError, ValueError):
+                timeout = suggested_timeout(command)
+            timeout = max(5, min(timeout, 3600))
+            # A captured sudo password prompt is invisible and hangs forever.
+            if re.search(r"\bsudo\b", command) and shutil.which("sudo"):
+                try:
+                    probe = subprocess.run(["sudo", "-n", "true"],
+                                           capture_output=True, timeout=10)
+                    needs_password = probe.returncode != 0
+                except Exception:
+                    needs_password = False   # can't tell — let the command try
+                if needs_password:
+                    return ("This command needs your sudo password. I can't type "
+                            "it into a hidden prompt — say 'open a terminal and "
+                            "run it' so you can enter it yourself.")
             if player:
                 player.write_log(f"[CMD] {command[:100]}")
             result = _run_shell_command(command, timeout=timeout)
